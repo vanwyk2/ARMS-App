@@ -1,0 +1,304 @@
+# ARMS - Accounts Reporting Management System
+# Single File Prototype
+
+from flask import Flask, request, jsonify
+from flask_sqlalchemy import SQLAlchemy
+from datetime import datetime
+
+app = Flask(__name__)
+
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///arms.db'
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+db = SQLAlchemy(app)
+
+# ============================================
+# COMPANY MASTER
+# ============================================
+
+class Company(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(250))
+    gstin = db.Column(db.String(20))
+    pan = db.Column(db.String(20))
+
+# ============================================
+# BANK ACCOUNT
+# ============================================
+
+class BankAccount(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer)
+    bank_name = db.Column(db.String(100))
+    account_number = db.Column(db.String(50))
+    current_balance = db.Column(db.Float)
+
+# ============================================
+# BANK TRANSACTION
+# ============================================
+
+class BankTransaction(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    bank_account_id = db.Column(db.Integer)
+    txn_date = db.Column(db.Date)
+    narration = db.Column(db.Text)
+    debit = db.Column(db.Float)
+    credit = db.Column(db.Float)
+    balance = db.Column(db.Float)
+    suspense = db.Column(db.Boolean, default=False)
+
+# ============================================
+# DOCUMENT STORAGE
+# ============================================
+
+class Document(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer)
+    category = db.Column(db.String(100))
+    document_name = db.Column(db.String(500))
+    file_path = db.Column(db.String(1000))
+    expiry_date = db.Column(db.Date)
+
+# ============================================
+# REMINDER MANAGEMENT
+# ============================================
+
+class Reminder(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(500))
+    due_date = db.Column(db.Date)
+    category = db.Column(db.String(100))
+    status = db.Column(db.String(50))
+
+# ============================================
+# TENANT MIS
+# ============================================
+
+class Tenant(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_name = db.Column(db.String(250))
+    property_name = db.Column(db.String(250))
+    location = db.Column(db.String(250))
+    rent = db.Column(db.Float)
+    security_deposit = db.Column(db.Float)
+    lease_start = db.Column(db.Date)
+    lease_end = db.Column(db.Date)
+
+# ============================================
+# LITIGATION MANAGEMENT
+# ============================================
+
+class Litigation(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer)
+    matter_name = db.Column(db.String(500))
+    department = db.Column(db.String(100))
+    next_hearing = db.Column(db.Date)
+    status = db.Column(db.String(100))
+
+# ============================================
+# FIXED ASSET REGISTER
+# ============================================
+
+class FixedAsset(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer)
+    asset_code = db.Column(db.String(100))
+    description = db.Column(db.String(500))
+    purchase_cost = db.Column(db.Float)
+    purchase_date = db.Column(db.Date)
+    location = db.Column(db.String(250))
+
+# ============================================
+# EMI SCHEDULE
+# ============================================
+
+class EMI(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer)
+    bank_name = db.Column(db.String(250))
+    amount = db.Column(db.Float)
+    due_date = db.Column(db.Date)
+
+# ============================================
+# COMPLIANCE TRACKER
+# ============================================
+
+class Compliance(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer)
+    compliance_type = db.Column(db.String(100))
+    due_date = db.Column(db.Date)
+    status = db.Column(db.String(50))
+
+# ============================================
+# CREDENTIAL VAULT
+# ============================================
+
+class Credential(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer)
+    portal_name = db.Column(db.String(200))
+    username = db.Column(db.String(200))
+    password = db.Column(db.String(200))
+
+# ============================================
+# INTER COMPANY RECON
+# ============================================
+
+class InterCompanyEntry(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_from = db.Column(db.Integer)
+    company_to = db.Column(db.Integer)
+    amount = db.Column(db.Float)
+    txn_date = db.Column(db.Date)
+    status = db.Column(db.String(50))
+
+# ============================================
+# BOM MANAGEMENT
+# ============================================
+
+class BOM(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    company_id = db.Column(db.Integer)
+    raw_material = db.Column(db.String(250))
+    finished_good = db.Column(db.String(250))
+    standard_qty = db.Column(db.Float)
+    actual_qty = db.Column(db.Float)
+    scrap_qty = db.Column(db.Float)
+
+# ============================================
+# DASHBOARD API
+# ============================================
+
+@app.route("/dashboard")
+def dashboard():
+
+    total_balance = db.session.query(
+        db.func.sum(BankAccount.current_balance)
+    ).scalar() or 0
+
+    total_tenants = Tenant.query.count()
+
+    pending_compliance = Compliance.query.filter_by(
+        status="Pending"
+    ).count()
+
+    pending_reminders = Reminder.query.filter_by(
+        status="Pending"
+    ).count()
+
+    return jsonify({
+        "total_bank_balance": total_balance,
+        "total_tenants": total_tenants,
+        "pending_compliance": pending_compliance,
+        "pending_reminders": pending_reminders
+    })
+
+# ============================================
+# CASH FLOW API
+# ============================================
+
+@app.route("/cashflow")
+def cashflow():
+
+    inflow = db.session.query(
+        db.func.sum(BankTransaction.credit)
+    ).scalar() or 0
+
+    outflow = db.session.query(
+        db.func.sum(BankTransaction.debit)
+    ).scalar() or 0
+
+    return jsonify({
+        "total_inflow": inflow,
+        "total_outflow": outflow,
+        "net_cashflow": inflow - outflow
+    })
+
+# ============================================
+# SUSPENSE DETECTION
+# ============================================
+
+def detect_suspense(narration):
+
+    keywords = [
+        "UNKNOWN",
+        "UPI",
+        "TRANSFER",
+        "SELF"
+    ]
+
+    for item in keywords:
+        if item in narration.upper():
+            return True
+
+    return False
+
+# ============================================
+# TRANSACTION ENTRY
+# ============================================
+
+@app.route("/transaction", methods=["POST"])
+def transaction():
+
+    data = request.json
+
+    suspense = detect_suspense(
+        data["narration"]
+    )
+
+    txn = BankTransaction(
+        bank_account_id=data["bank_account_id"],
+        txn_date=datetime.strptime(
+            data["txn_date"],
+            "%Y-%m-%d"
+        ),
+        narration=data["narration"],
+        debit=data["debit"],
+        credit=data["credit"],
+        balance=data["balance"],
+        suspense=suspense
+    )
+
+    db.session.add(txn)
+    db.session.commit()
+
+    return jsonify({
+        "message": "Transaction Saved",
+        "suspense": suspense
+    })
+
+# ============================================
+# REMINDER ALERTS
+# ============================================
+
+@app.route("/upcoming-reminders")
+def upcoming_reminders():
+
+    today = datetime.today().date()
+
+    reminders = Reminder.query.filter(
+        Reminder.due_date >= today
+    ).all()
+
+    result = []
+
+    for r in reminders:
+
+        result.append({
+            "title": r.title,
+            "due_date": str(r.due_date)
+        })
+
+    return jsonify(result)
+
+# ============================================
+# START
+# ============================================
+
+if __name__ == "__main__":
+    with app.app_context():
+        db.create_all()
+
+    app.run(debug=True)
